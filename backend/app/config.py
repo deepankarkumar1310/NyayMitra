@@ -39,6 +39,9 @@ CHROMA_DIR = DATA_DIR / "chroma"
 DB_PATH = DATA_DIR / "cases.db"
 COLLECTION_NAME = "nyaymitra_knowledge"
 
+# Built React app (npm run build). Served by the API when present.
+FRONTEND_DIST = Path(_env("NYAYMITRA_FRONTEND_DIST") or PROJECT_DIR / "frontend" / "dist")
+
 # --- Limits ---------------------------------------------------------------
 TOP_K = 5
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024

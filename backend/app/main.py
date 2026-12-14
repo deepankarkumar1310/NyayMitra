@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from . import config, db
 from .documents import DocumentError, load_document
@@ -190,3 +191,12 @@ def admin_delete_case(case_id: int) -> dict:
     if not db.delete_case(case_id):
         raise HTTPException(404, "Case not found.")
     return {"deleted": case_id}
+
+
+# --- Website -------------------------------------------------------------
+# When the React app has been built (frontend/dist, e.g. in the Docker image),
+# serve it from the same server so the whole app lives at one URL.
+# Registered last so every /api route above takes priority.
+if config.FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=config.FRONTEND_DIST, html=True), name="web")
+

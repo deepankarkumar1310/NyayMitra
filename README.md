@@ -122,6 +122,19 @@ Open **http://localhost:5173**. The dev server proxies `/api` to the backend on 
 
 > Microphone access needs `localhost` or HTTPS.
 
+## ☁️ Deploy (one public link)
+
+The `Dockerfile` builds the React app and serves it from the FastAPI backend, so the whole app runs at one URL. The free tier of [Hugging Face Spaces](https://huggingface.co/spaces) fits it (the multilingual embedding model needs more memory than most free hosts give).
+
+1. Create a new Space → **SDK: Docker** → Blank → public.
+2. Push this repository to the Space (it uses the `Dockerfile` and port 7860).
+3. In the Space **Settings → Variables and secrets**, add the secrets `GEMINI_API_KEY`, `GROQ_API_KEY` and `ADMIN_TOKEN`.
+4. Open `https://<user>-<space>.hf.space`. The dashboard is at `/#/admin` and asks for the `ADMIN_TOKEN`.
+
+Free Spaces sleep after 48 hours without visitors (the first visit then takes about a minute) and their disk is reset on restart, so saved case history is temporary.
+
+Run the same image locally with `docker build -t nyaymitra . && docker run -p 7860:7860 --env-file .env nyaymitra`.
+
 ## 🔌 API
 
 | Method | Path | Description |
