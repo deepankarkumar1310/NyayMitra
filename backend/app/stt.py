@@ -6,7 +6,11 @@ from . import config
 
 
 class TranscriptionError(RuntimeError):
-    """Raised when audio cannot be transcribed."""
+    """Raised when audio cannot be transcribed. `status` is the HTTP code to return."""
+
+    def __init__(self, message: str, status: int = 502):
+        super().__init__(message)
+        self.status = status
 
 
 def transcribe_audio(
@@ -15,12 +19,13 @@ def transcribe_audio(
     if not config.GROQ_API_KEY:
         raise TranscriptionError(
             "GROQ_API_KEY is not set. Get a free key at https://console.groq.com/ "
-            "and add it to your .env file."
+            "and add it to your .env file.",
+            status=503,
         )
     if not data:
-        raise TranscriptionError("The audio recording is empty.")
+        raise TranscriptionError("The audio recording is empty.", status=400)
     if len(data) > config.MAX_UPLOAD_BYTES:
-        raise TranscriptionError("The audio file is too large (max 15 MB).")
+        raise TranscriptionError("The audio file is too large (max 15 MB).", status=413)
 
     form = {"model": config.WHISPER_MODEL, "response_format": "json", "temperature": "0"}
     if language in config.LANGUAGES:

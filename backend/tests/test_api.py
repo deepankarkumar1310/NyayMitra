@@ -109,7 +109,8 @@ class ApiTests(unittest.TestCase):
             p.start()
         self.guidance = patch("app.main.generate_guidance", return_value=GOOD_ANSWER).start()
         self.patches.append(self.guidance)
-        self.client = TestClient(main.app)
+        # Every request comes from one browser with its own case history.
+        self.client = TestClient(main.app, headers={"X-Client-Id": "browser-aaaaaaaaaaaaaaaa"})
         self.client.__enter__()
 
     def tearDown(self):
@@ -188,7 +189,7 @@ class ApiTests(unittest.TestCase):
             r = self.client.post(
                 "/api/transcribe", files={"audio": ("a.webm", b"audio", "audio/webm")}
             )
-        self.assertEqual(r.status_code, 502)
+        self.assertEqual(r.status_code, 503)
         self.assertIn("GROQ_API_KEY", r.json()["detail"])
 
     def test_transcribe_rejects_non_audio(self):
@@ -198,3 +199,57 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrivacyAndUploadTests(unittest.TestCase):
+    """Case history is private to the browser that asked; uploads are size-limited."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        patch.object(config, "DB_PATH", Path(self.tmp.name) / "p.db").start()
+        patch.object(config, "DATA_DIR", Path(self.tmp.name)).start()
+        patch.object(config, "CHROMA_DIR", Path(self.tmp.name) / "chroma").start()
+        patch("app.main.retrieve", return_value=CHUNKS).start()
+        patch("app.main.generate_guidance", return_value=GOOD_ANSWER).start()
+        self.client = TestClient(main.app)
+        self.client.__enter__()
+        self.alice = {"X-Client-Id": "alice-1111111111111111"}
+        self.bob = {"X-Client-Id": "bob-22222222222222222222"}
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        patch.stopall()
+        self.tmp.cleanup()
+
+    def test_cases_are_only_visible_to_their_browser(self):
+        case_id = self.client.post("/api/ask", data={"text": "no salary"}, headers=self.alice).json()["id"]
+        self.assertEqual(len(self.client.get("/api/cases", headers=self.alice).json()), 1)
+        self.assertEqual(self.client.get("/api/cases", headers=self.bob).json(), [])
+        self.assertEqual(self.client.get(f"/api/cases/{case_id}", headers=self.bob).status_code, 404)
+        self.assertEqual(self.client.get(f"/api/cases/{case_id}", headers=self.alice).status_code, 200)
+
+    def test_no_or_invalid_client_id_sees_nothing(self):
+        case_id = self.client.post("/api/ask", data={"text": "no salary"}).json()["id"]
+        self.client.post("/api/ask", data={"text": "x"}, headers=self.alice)
+        for headers in ({}, {"X-Client-Id": "short"}, {"X-Client-Id": "bad id with spaces!!!!"}):
+            self.assertEqual(self.client.get("/api/cases", headers=headers).json(), [])
+            self.assertEqual(self.client.get(f"/api/cases/{case_id}", headers=headers).status_code, 404)
+
+    def test_admin_is_closed_to_remote_hosts_without_token(self):
+        # TestClient connects as host "testclient", i.e. not from this machine.
+        self.assertEqual(self.client.get("/api/admin/stats").status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/cases").status_code, 401)
+        self.assertEqual(self.client.delete("/api/admin/cases/1").status_code, 401)
+        with patch.object(main, "LOCAL_HOSTS", {"testclient"}):
+            self.assertEqual(self.client.get("/api/admin/stats").status_code, 200)
+
+    def test_oversized_upload_is_rejected(self):
+        with patch.object(config, "MAX_UPLOAD_BYTES", 1000):
+            r = self.client.post(
+                "/api/ask",
+                data={"text": "see file"},
+                files={"file": ("big.pdf", b"%PDF" + b"0" * 2000, "application/pdf")},
+            )
+            self.assertEqual(r.status_code, 413)
+            r = self.client.post("/api/transcribe", files={"audio": ("a.webm", b"0" * 2000, "audio/webm")})
+            self.assertEqual(r.status_code, 413)

@@ -10,10 +10,12 @@ Pipeline for /api/ask:
 
 import hmac
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config, db
@@ -45,10 +47,39 @@ def _language(value: str) -> str:
     return value if value in config.LANGUAGES else config.DEFAULT_LANGUAGE
 
 
-def require_admin(x_admin_token: str = Header("")) -> None:
-    """If ADMIN_TOKEN is configured, admin routes need a matching X-Admin-Token header."""
-    if config.ADMIN_TOKEN and not hmac.compare_digest(x_admin_token, config.ADMIN_TOKEN):
-        raise HTTPException(401, "Admin token required.")
+# Requests from these hosts may use the admin API when no ADMIN_TOKEN is set.
+LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+# A random id the browser generates once and keeps in localStorage. Each browser
+# only sees its own case history; it is not a login, just a private handle.
+CLIENT_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+
+
+def require_admin(request: Request, x_admin_token: str = Header("")) -> None:
+    """Admin routes need the X-Admin-Token header when ADMIN_TOKEN is set.
+
+    Without a token the dashboard is only served to requests from this machine,
+    so a deployed instance never exposes every worker's case history by default.
+    """
+    if config.ADMIN_TOKEN:
+        if not hmac.compare_digest(x_admin_token.encode(), config.ADMIN_TOKEN.encode()):
+            raise HTTPException(401, "Admin token required.")
+        return
+    host = request.client.host if request.client else ""
+    if host not in LOCAL_HOSTS:
+        raise HTTPException(401, "Admin token required. Set ADMIN_TOKEN on the server.")
+
+
+def client_id(x_client_id: str = Header("")) -> str | None:
+    return x_client_id if CLIENT_ID.match(x_client_id) else None
+
+
+async def _read_limited(upload: UploadFile) -> bytes:
+    """Read an upload, refusing it as soon as it passes MAX_UPLOAD_BYTES."""
+    data = await upload.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(data) > config.MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "The file is too large (max 15 MB).")
+    return data
 
 
 @app.get("/api/health")
@@ -75,11 +106,13 @@ async def transcribe(audio: UploadFile = File(...), language: str = Form("hi")) 
     content_type = (audio.content_type or "").split(";")[0].lower()
     if content_type and content_type not in config.AUDIO_TYPES:
         raise HTTPException(415, "Unsupported audio format.")
-    data = await audio.read()
+    data = await _read_limited(audio)
     try:
-        text = transcribe_audio(data, audio.filename or "audio.webm", content_type, _language(language))
+        text = await run_in_threadpool(
+            transcribe_audio, data, audio.filename or "audio.webm", content_type, _language(language)
+        )
     except TranscriptionError as exc:
-        raise HTTPException(400 if "empty" in str(exc) or "large" in str(exc) else 502, str(exc))
+        raise HTTPException(exc.status, str(exc))
     return {"text": text}
 
 
@@ -88,6 +121,7 @@ async def ask(
     text: str = Form(""),
     language: str = Form("hi"),
     file: UploadFile | None = File(None),
+    owner: str | None = Depends(client_id),
 ) -> dict:
     started = time.perf_counter()
     language = _language(language)
@@ -96,7 +130,7 @@ async def ask(
     document = None
     if file is not None and file.filename:
         try:
-            document = load_document(file.filename, file.content_type or "", await file.read())
+            document = load_document(file.filename, file.content_type or "", await _read_limited(file))
         except DocumentError as exc:
             raise HTTPException(400, str(exc))
 
@@ -105,29 +139,34 @@ async def ask(
 
     query = " ".join(filter(None, [question, document.text[:1000] if document else ""]))
     try:
-        chunks = retrieve(query or "worker documents wages rights")
+        chunks = await run_in_threadpool(retrieve, query or "worker documents wages rights")
     except Exception:  # missing index / model download failure should not crash the API
         log.exception("Retrieval failed; continuing without sources")
         chunks = []
 
     try:
-        answer = generate_guidance(question, language, chunks, document)
+        answer = await run_in_threadpool(generate_guidance, question, language, chunks, document)
     except GuidanceError as exc:
         raise HTTPException(502, str(exc))
 
     latency_ms = round((time.perf_counter() - started) * 1000)
-    case_id = db.save_case(language, question, document.name if document else None, answer, latency_ms)
+    case_id = db.save_case(
+        language, question, document.name if document else None, answer, latency_ms, client_id=owner
+    )
     return {"id": case_id, "language": language, "question": question, "latency_ms": latency_ms, **answer}
 
 
 @app.get("/api/cases")
-def cases(limit: int = 20) -> list[dict]:
-    return db.list_cases(max(1, min(limit, 100)))
+def cases(limit: int = 20, owner: str | None = Depends(client_id)) -> list[dict]:
+    """This browser's own cases only (none without a valid X-Client-Id)."""
+    if owner is None:
+        return []
+    return db.list_cases(max(1, min(limit, 100)), client_id=owner)
 
 
 @app.get("/api/cases/{case_id}")
-def case_detail(case_id: int) -> dict:
-    case = db.get_case(case_id)
+def case_detail(case_id: int, owner: str | None = Depends(client_id)) -> dict:
+    case = db.get_case(case_id, client_id=owner) if owner else None
     if case is None:
         raise HTTPException(404, "Case not found.")
     return case

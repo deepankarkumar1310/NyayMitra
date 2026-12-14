@@ -100,7 +100,7 @@ function Columns({ rows }) {
   const { tip, bind } = useTooltip();
   const max = Math.max(1, ...rows.map((r) => r.count));
   const ticks = [max, Math.round(max / 2), 0];
-  const fmt = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const fmt = (d) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   return (
     <div className="chart columns">
       <div className="yaxis">
@@ -196,7 +196,10 @@ export default function Admin() {
           }}
         >
           <h2>Admin token required</h2>
-          <p className="muted">Enter the ADMIN_TOKEN configured on the backend.</p>
+          <p className="muted">
+            Enter the ADMIN_TOKEN configured on the backend. If no token is set, the dashboard only opens on
+            the same machine that runs the backend.
+          </p>
           <input type="password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} autoFocus />
           <button className="primary" type="submit">
             Open dashboard
@@ -285,7 +288,14 @@ export default function Admin() {
                   {visible.map((c) => (
                     <tr key={c.id}>
                       <td>{c.id}</td>
-                      <td>{new Date(c.created_at).toLocaleString()}</td>
+                      <td>
+                        {new Date(c.created_at).toLocaleString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </td>
                       <td className="q">
                         {c.question || <em>{c.file_name}</em>}
                         {c.not_found && <span className="tag">not found</span>}

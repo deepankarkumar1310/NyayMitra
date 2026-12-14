@@ -32,7 +32,9 @@ The knowledge base is written in English; the multilingual MiniLM model retrieve
 
 ### 📊 Admin dashboard
 
-Open **http://localhost:5173/#/admin** (or the "Dashboard" link at the bottom of the app) to see total cases, median / p95 response time, the share of questions answered from sources, cases per day, and breakdowns by problem type, urgency and language, plus a filterable case table with delete. Set `ADMIN_TOKEN` in `.env` to password-protect it.
+Open **http://localhost:5173/#/admin** (or the "Dashboard" link at the bottom of the app) to see total cases, median / p95 response time, the share of questions answered from sources, cases per day, and breakdowns by problem type, urgency and language, plus a filterable case table with delete. Without `ADMIN_TOKEN` the dashboard only opens from the same machine as the backend; **set `ADMIN_TOKEN` in `.env` before deploying** (also if the backend sits behind a reverse proxy on the same host).
+
+**Privacy:** each browser keeps a random id in `localStorage` and sends it as `X-Client-Id`; the "Previous cases" list only shows that browser's own questions. Only the admin dashboard sees all cases.
 
 ![Admin dashboard](docs/dashboard.png)
 <sub>Dashboard with sample data.</sub>
@@ -127,10 +129,10 @@ Open **http://localhost:5173**. The dev server proxies `/api` to the backend on 
 | GET | `/api/health` | Status + whether keys are configured |
 | POST | `/api/transcribe` | `audio` file (+ `language`) → `{ text }` |
 | POST | `/api/ask` | `text`, `language` (`hi`/`en`/`bn`/`ta`/`te`/`mr`), optional `file` (PDF/JPG/PNG/WEBP) → guidance |
-| GET | `/api/cases` | Recent cases |
-| GET | `/api/cases/{id}` | One saved case |
+| GET | `/api/cases` | This browser's recent cases (`X-Client-Id` header) |
+| GET | `/api/cases/{id}` | One of this browser's saved cases |
 | GET | `/api/meta` | Supported languages and helplines |
-| GET | `/api/admin/stats` | Dashboard statistics (`X-Admin-Token` if `ADMIN_TOKEN` is set) |
+| GET | `/api/admin/stats` | Dashboard statistics (`X-Admin-Token` if `ADMIN_TOKEN` is set, otherwise localhost only) |
 | GET | `/api/admin/cases` | All cases for the dashboard |
 | DELETE | `/api/admin/cases/{id}` | Delete a case |
 

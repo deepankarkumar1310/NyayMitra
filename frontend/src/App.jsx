@@ -3,6 +3,8 @@ import { ask, getCase, listCases, transcribe } from "./api.js";
 import Admin from "./Admin.jsx";
 import { HELPLINES, LANGUAGES, STRINGS } from "./i18n.js";
 
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // keep in sync with backend config.MAX_UPLOAD_BYTES
+
 function readPref(key, fallback) {
   try {
     return localStorage.getItem(key) || fallback;
@@ -34,6 +36,10 @@ function useRecorder({ onAudio, onError }) {
   const recorderRef = useRef(null);
 
   async function start() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      onError("micUnsupported");
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
@@ -188,7 +194,17 @@ function WorkerApp() {
                 type="file"
                 accept="application/pdf,image/jpeg,image/png,image/webp"
                 hidden
-                onChange={(e) => setFile(e.target.files[0] || null)}
+                onChange={(e) => {
+                  const picked = e.target.files[0] || null;
+                  if (picked && picked.size > MAX_UPLOAD_BYTES) {
+                    showError("tooLarge");
+                    e.target.value = "";
+                    setFile(null);
+                    return;
+                  }
+                  setError("");
+                  setFile(picked);
+                }}
               />
               <button type="submit" className="primary" disabled={busy || recorder.recording || (!text.trim() && !file)}>
                 {t.submit}
@@ -240,7 +256,10 @@ function WorkerApp() {
                 <button type="button" onClick={() => openCase(c.id)}>
                   <span className={`dot ${c.urgency}`} />
                   <span className="q">{c.question || c.file_name || `#${c.id}`}</span>
-                  <span className="muted small">{new Date(c.created_at).toLocaleDateString()}</span>
+                  <span className="muted small">{new Date(c.created_at).toLocaleDateString(t.locale, {
+                      day: "numeric",
+                      month: "short",
+                    })}</span>
                 </button>
               </li>
             ))}

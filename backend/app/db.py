@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS cases (
     crisis_type TEXT,
     urgency     TEXT,
     not_found   INTEGER NOT NULL DEFAULT 0,
-    latency_ms  INTEGER
+    latency_ms  INTEGER,
+    client_id   TEXT
 )
 """
 
@@ -29,6 +30,9 @@ MIGRATIONS = {
     "urgency": "ALTER TABLE cases ADD COLUMN urgency TEXT",
     "not_found": "ALTER TABLE cases ADD COLUMN not_found INTEGER NOT NULL DEFAULT 0",
     "latency_ms": "ALTER TABLE cases ADD COLUMN latency_ms INTEGER",
+    # Owner of the case (random per-browser id). Rows from before this column
+    # existed have no owner and are only visible on the admin dashboard.
+    "client_id": "ALTER TABLE cases ADD COLUMN client_id TEXT",
 }
 
 
@@ -47,6 +51,7 @@ def init_db() -> None:
         for column, sql in MIGRATIONS.items():
             if column not in existing:
                 conn.execute(sql)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cases_client ON cases (client_id, id)")
         # Back-fill denormalised columns for rows written by the first release.
         for row in conn.execute("SELECT id, answer_json FROM cases WHERE crisis_type IS NULL").fetchall():
             answer = json.loads(row["answer_json"])
@@ -62,11 +67,12 @@ def save_case(
     file_name: str | None,
     answer: dict,
     latency_ms: int | None = None,
+    client_id: str | None = None,
 ) -> int:
     with closing(_connect()) as conn, conn:
         cur = conn.execute(
             "INSERT INTO cases (created_at, language, question, file_name, answer_json, "
-            "crisis_type, urgency, not_found, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "crisis_type, urgency, not_found, latency_ms, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 language,
@@ -77,6 +83,7 @@ def save_case(
                 answer.get("urgency"),
                 int(bool(answer.get("not_found"))),
                 latency_ms,
+                client_id,
             ),
         )
         return int(cur.lastrowid)
@@ -99,15 +106,26 @@ def _row_to_case(row: sqlite3.Row, full: bool) -> dict:
     return case
 
 
-def list_cases(limit: int = 20) -> list[dict]:
+def list_cases(limit: int = 20, client_id: str | None = None) -> list[dict]:
+    """Newest cases first. With client_id, only that browser's cases (admin passes None)."""
     with closing(_connect()) as conn:
-        rows = conn.execute("SELECT * FROM cases ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        if client_id is None:
+            rows = conn.execute("SELECT * FROM cases ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM cases WHERE client_id = ? ORDER BY id DESC LIMIT ?", (client_id, limit)
+            ).fetchall()
     return [_row_to_case(r, full=False) for r in rows]
 
 
-def get_case(case_id: int) -> dict | None:
+def get_case(case_id: int, client_id: str | None = None) -> dict | None:
     with closing(_connect()) as conn:
-        row = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+        if client_id is None:
+            row = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM cases WHERE id = ? AND client_id = ?", (case_id, client_id)
+            ).fetchone()
     return _row_to_case(row, full=True) if row else None
 
 
