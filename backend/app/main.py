@@ -151,6 +151,9 @@ async def ask(
     try:
         answer = await run_in_threadpool(generate_guidance, question, language, chunks, document)
     except GuidanceError as exc:
+        if exc.busy:
+            # Shown to the user in their language by the frontend ("busy" key).
+            raise HTTPException(503, "busy")
         raise HTTPException(502, str(exc))
 
     latency_ms = round((time.perf_counter() - started) * 1000)

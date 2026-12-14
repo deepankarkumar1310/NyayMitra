@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 
 from . import config
 from .documents import Document
@@ -15,7 +16,23 @@ _thinking_supported = True
 
 
 class GuidanceError(RuntimeError):
-    """Raised when guidance cannot be generated."""
+    """Raised when guidance cannot be generated. `busy` = Gemini is overloaded, try again later."""
+
+    def __init__(self, message: str, busy: bool = False):
+        super().__init__(message)
+        self.busy = busy
+
+
+# Waits before retrying a model that answered "busy" (503 / 429).
+BUSY_BACKOFF_S = (1.5, 4.0)
+TEMPORARY_CODES = {429, 500, 502, 503, 504}
+
+
+def _is_temporary(exc: Exception) -> bool:
+    if getattr(exc, "code", None) in TEMPORARY_CODES:
+        return True
+    text = str(exc)
+    return any(k in text for k in ("UNAVAILABLE", "RESOURCE_EXHAUSTED", "overloaded", "high demand", "timed out"))
 
 
 FALLBACK_STEPS = {
@@ -183,23 +200,47 @@ def generate_guidance(
             thinking_config=_thinking_config(types),
         )
 
+    # Try the main model, then the fallbacks. Each model gets a short retry for
+    # temporary errors ("high demand" 503, rate-limit 429) before moving on.
+    models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
     last_error: Exception | None = None
-    attempts = 0
-    while attempts < 2:  # one retry if the JSON is malformed
-        attempts += 1
-        try:
-            response = client.models.generate_content(
-                model=config.GEMINI_MODEL, contents=contents, config=gen_config()
-            )
-            return sanitize_answer(parse_json(response.text or ""), language, chunks)
-        except (ValueError, json.JSONDecodeError) as exc:
-            last_error = exc
-        except Exception as exc:  # network / auth / quota errors from the SDK
-            if _thinking_supported and "thinking" in str(exc).lower():
-                # This model does not accept a thinking budget: drop it and retry.
-                log.warning("Model rejected thinking_config, retrying without it: %s", exc)
-                _thinking_supported = False
-                attempts -= 1
-                continue
-            raise GuidanceError(f"Gemini request failed: {exc}") from exc
-    raise GuidanceError(f"Gemini returned invalid JSON twice: {last_error}")
+    saw_busy = False
+    for model in models:
+        bad_json = 0
+        busy = 0
+        while True:
+            try:
+                response = client.models.generate_content(model=model, contents=contents, config=gen_config())
+                return sanitize_answer(parse_json(response.text or ""), language, chunks)
+            except (ValueError, json.JSONDecodeError) as exc:
+                last_error = exc
+                bad_json += 1
+                if bad_json >= 2:  # invalid JSON twice: try the next model
+                    log.warning("%s returned invalid JSON twice", model)
+                    break
+            except Exception as exc:  # network / auth / quota errors from the SDK
+                last_error = exc
+                if _thinking_supported and "thinking" in str(exc).lower():
+                    # This model does not accept a thinking budget: drop it and retry.
+                    log.warning("Model rejected thinking_config, retrying without it: %s", exc)
+                    _thinking_supported = False
+                    continue
+                if not _is_temporary(exc):
+                    if model != models[0]:
+                        # A broken fallback (e.g. retired model name) should not hide
+                        # that the main model was only busy.
+                        log.warning("Fallback model %s failed: %s", model, exc)
+                        break
+                    raise GuidanceError(f"Gemini request failed: {exc}") from exc
+                saw_busy = True
+                if "timed out" in str(exc).lower() or "timeout" in type(exc).__name__.lower():
+                    log.warning("%s timed out, trying the next model", model)
+                    break  # do not wait another full timeout on the same model
+                busy += 1
+                if busy > len(BUSY_BACKOFF_S):
+                    log.warning("%s is busy, trying the next model: %s", model, exc)
+                    break
+                time.sleep(BUSY_BACKOFF_S[busy - 1])
+    if saw_busy:
+        raise GuidanceError("busy", busy=True) from last_error
+    raise GuidanceError(f"Gemini could not produce a valid answer: {last_error}")

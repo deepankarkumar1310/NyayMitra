@@ -373,3 +373,85 @@ class GeminiCallTests(unittest.TestCase):
         self.assertIsNotNone(self.calls[0])
         self.assertIsNone(self.calls[1])
         self.assertFalse(self.llm._thinking_supported)
+
+
+class GeminiBusyTests(unittest.TestCase):
+    """'High demand' errors are retried, then the fallback model is used."""
+
+    def setUp(self):
+        from app import llm
+
+        self.llm = llm
+        patch.object(config, "GEMINI_API_KEY", "test-key").start()
+        patch.object(config, "GEMINI_MODEL", "main-model").start()
+        patch.object(config, "GEMINI_FALLBACK_MODELS", ["backup-model"]).start()
+        patch.object(llm, "_thinking_supported", True).start()
+        self.sleep = patch("app.llm.time.sleep").start()
+        self.models_called = []
+
+    def tearDown(self):
+        patch.stopall()
+
+    def _client(self, busy_models):
+        called = self.models_called
+
+        class Busy(Exception):
+            code = 503
+
+        class Models:
+            def generate_content(self, model, contents, config):
+                called.append(model)
+                if model in busy_models:
+                    raise Busy("503 UNAVAILABLE. This model is currently experiencing high demand.")
+                return type("R", (), {"text": json.dumps(GOOD_ANSWER)})()
+
+        return type("C", (), {"models": Models()})()
+
+    def test_busy_main_model_falls_back(self):
+        with patch.object(self.llm, "_client", return_value=self._client({"main-model"})):
+            out = self.llm.generate_guidance("no salary", "en", CHUNKS)
+        self.assertEqual(out["crisis_type"], "unpaid_wages")
+        self.assertEqual(self.models_called, ["main-model"] * 3 + ["backup-model"])
+        self.assertEqual(self.sleep.call_count, 2)
+
+    def test_all_busy_raises_busy(self):
+        with patch.object(self.llm, "_client", return_value=self._client({"main-model", "backup-model"})):
+            with self.assertRaises(self.llm.GuidanceError) as ctx:
+                self.llm.generate_guidance("no salary", "en", CHUNKS)
+        self.assertTrue(ctx.exception.busy)
+
+    def test_auth_error_is_not_retried(self):
+        class Models:
+            def generate_content(self, model, contents, config):
+                raise RuntimeError("400 API key not valid")
+
+        with patch.object(self.llm, "_client", return_value=type("C", (), {"models": Models()})()):
+            with self.assertRaises(self.llm.GuidanceError) as ctx:
+                self.llm.generate_guidance("x", "en", CHUNKS)
+        self.assertFalse(ctx.exception.busy)
+        self.sleep.assert_not_called()
+
+    def test_api_returns_503_busy(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        patch.object(config, "DB_PATH", Path(tmp.name) / "b.db").start()
+        patch.object(config, "DATA_DIR", Path(tmp.name)).start()
+        patch("app.main.retrieve", return_value=CHUNKS).start()
+        patch("app.main.generate_guidance", side_effect=self.llm.GuidanceError("busy", busy=True)).start()
+        with TestClient(main.app) as client:
+            r = client.post("/api/ask", data={"text": "x"})
+        self.assertEqual((r.status_code, r.json()["detail"]), (503, "busy"))
+
+
+class BrokenFallbackTests(GeminiBusyTests):
+    def test_broken_fallback_still_reports_busy(self):
+        class Models:
+            def generate_content(self, model, contents, config):
+                if model == "main-model":
+                    raise RuntimeError("503 UNAVAILABLE high demand")
+                raise RuntimeError("404 NOT_FOUND model backup-model")
+
+        with patch.object(self.llm, "_client", return_value=type("C", (), {"models": Models()})()):
+            with self.assertRaises(self.llm.GuidanceError) as ctx:
+                self.llm.generate_guidance("x", "en", CHUNKS)
+        self.assertTrue(ctx.exception.busy)
