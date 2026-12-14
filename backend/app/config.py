@@ -49,6 +49,9 @@ GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 DATA_DIR = Path(_env("NYAYMITRA_DATA_DIR") or BACKEND_DIR / "data")
 KNOWLEDGE_DIR = BACKEND_DIR / "knowledge"
 DB_PATH = DATA_DIR / "cases.db"
+# Optional Postgres for case history (e.g. a free Neon database). When set,
+# cases survive restarts/redeploys; otherwise SQLite at DB_PATH is used.
+DATABASE_URL = _env("DATABASE_URL")
 
 # Built React app (npm run build). Served by the API when present.
 FRONTEND_DIST = Path(_env("NYAYMITRA_FRONTEND_DIST") or PROJECT_DIR / "frontend" / "dist")

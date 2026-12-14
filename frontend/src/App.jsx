@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ask, getCase, listCases, transcribe } from "./api.js";
 import Admin from "./Admin.jsx";
+import { ReadAloud, ShareWhatsApp } from "./AnswerTools.jsx";
+import WageCheck from "./WageCheck.jsx";
 import { HELPLINES, LANGUAGES, STRINGS } from "./i18n.js";
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // keep in sync with backend config.MAX_UPLOAD_BYTES
@@ -83,7 +85,16 @@ function WorkerApp() {
   const [answer, setAnswer] = useState(null);
   const [cases, setCases] = useState([]);
   const fileInput = useRef(null);
+  const textBox = useRef(null);
   const t = STRINGS[language];
+
+  // Used by the wage checker: put a ready-made question in the box.
+  function prefillQuestion(question) {
+    setText(question);
+    setError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => textBox.current?.focus(), 300);
+  }
 
   useEffect(() => {
     writePref("nm-lang", language);
@@ -171,6 +182,7 @@ function WorkerApp() {
         <section>
           <form className="card ask" onSubmit={onSubmit}>
             <textarea
+              ref={textBox}
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={t.placeholder}
@@ -232,6 +244,8 @@ function WorkerApp() {
 
           {answer && <Answer answer={answer} t={t} />}
 
+          <WageCheck t={t} onAsk={prefillQuestion} />
+
           <div className="card helplines">
             <h2>{t.helplines}</h2>
             <div className="chips">
@@ -279,6 +293,10 @@ function Answer({ answer, t }) {
       </div>
       <p>{answer.summary}</p>
       {answer.not_found && <p className="warn">{t.notFound}</p>}
+      <div className="tools">
+        <ReadAloud answer={answer} t={t} />
+        <ShareWhatsApp answer={answer} t={t} />
+      </div>
 
       <h3>{t.steps}</h3>
       <ol className="steps">

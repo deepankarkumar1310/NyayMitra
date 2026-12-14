@@ -164,3 +164,38 @@ td .dot { display: inline-block; vertical-align: middle; }
 .token { max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
 .token input { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 .token .primary { background: var(--brand); color: #fff; border: 0; border-radius: 10px; padding: 10px; font-weight: 600; }
+
+/* ---------- Answer tools: read aloud + WhatsApp ---------- */
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
+.tool {
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 8px 14px;
+  border: 1px solid var(--border); background: var(--card); color: var(--text); font-weight: 600;
+}
+.tool:hover { border-color: var(--brand); }
+.tool.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.tool.whatsapp { color: #128c4a; }
+@media (prefers-color-scheme: dark) { .tool.whatsapp { color: #4ade80; } }
+
+/* ---------- Minimum wage check ---------- */
+.wage > p.muted:first-of-type { margin-top: 0; }
+.wage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.wage-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; color: var(--muted); }
+.wage-grid .full { grid-column: 1 / -1; }
+.pay-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+.wage-grid select, .wage-grid input {
+  font: inherit; font-size: 1rem; color: var(--text); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-width: 0; width: 100%;
+}
+.wage-grid select:focus, .wage-grid input:focus { outline: 2px solid var(--brand); border-color: transparent; }
+@media (max-width: 520px) { .wage-grid { grid-template-columns: 1fr; } }
+.wage-result { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); }
+.wage-result p { margin: 0 0 6px; }
+.wage-result.below { background: #fff1f0; border-color: #f5c2c0; color: #8a1c1c; }
+.wage-result.ok { background: #ebf7ee; border-color: #b9e2c3; color: #1d5c2b; }
+@media (prefers-color-scheme: dark) {
+  .wage-result.below { background: #3a1f1f; border-color: #6b2f2f; color: #ffb4ab; }
+  .wage-result.ok { background: #1c3324; border-color: #2f5a3b; color: #9be0ad; }
+}
+.wage-result .verdict { font-weight: 600; }
+.wage-result .link { color: inherit; font-weight: 600; }
+.storage-warn { margin-bottom: 16px; }

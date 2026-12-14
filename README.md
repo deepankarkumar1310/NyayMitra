@@ -15,7 +15,7 @@ Migrant workers often can't make sense of contracts, wage slips or official noti
 | **Verify** | Retrieval-Augmented Generation over a curated knowledge base. The model may only cite allow-listed official links; anything else is stripped. |
 | **Connect** | Points the worker to the right channel: SAMADHAN, e-Shram (14434), SHe-Box, myScheme, NCS, emergency 112. |
 
-Other features: urgency rating, document red-flag checks, a 32-topic verified knowledge base (including Indian workers abroad), saved case history, an honest "not found" fallback instead of made-up answers, an **admin dashboard**, and a reproducible **evaluation suite**.
+Other features: 🔊 **read answers aloud** (phone's own voice, all 6 languages), 📲 **share on WhatsApp**, 💰 **minimum wage checker** (central government rates by work type, skill and city), urgency rating, document red-flag checks, a 32-topic verified knowledge base (including Indian workers abroad), saved case history, an honest "not found" fallback instead of made-up answers, an **admin dashboard**, and a reproducible **evaluation suite**.
 
 ### 🌐 Languages
 
@@ -60,7 +60,7 @@ flowchart LR
 - **Embeddings:** Gemini `gemini-embedding-001` (768-d, multilingual). Optional offline mode: `paraphrase-multilingual-MiniLM-L12-v2` with `EMBED_BACKEND=minilm`
 - **Vector search:** cosine similarity over a small JSON index (~40 chunks - a vector database would be overkill), built automatically and rebuilt when knowledge files change
 - **LLM:** Google Gemini Flash (multimodal - reads document photos directly)
-- **Storage:** SQLite
+- **Storage:** SQLite locally; Postgres (e.g. free [Neon](https://neon.tech)) when `DATABASE_URL` is set, so cases survive redeploys
 
 ## 📁 Project structure
 
@@ -132,7 +132,9 @@ The `Dockerfile` builds the React app and serves it from the FastAPI backend, so
 3. Fill in `GEMINI_API_KEY`, `GROQ_API_KEY` and `ADMIN_TOKEN` (a password for `/#/admin`), then **Apply**.
 4. After the build (~5 min) the app is live at `https://nyaymitra-xxxx.onrender.com`. Every push to `main` redeploys it.
 
-Free Render services sleep after 15 minutes without visitors (the next visit takes about a minute to wake up), and their disk is reset on every deploy or restart, so saved case history is temporary.
+Free Render services sleep after 15 minutes without visitors (the next visit takes about a minute to wake up), and their disk is reset on every deploy or restart.
+
+**Keep cases saved:** create a free Postgres database at [neon.tech](https://neon.tech), copy its connection string (`postgresql://...?sslmode=require`) and add it in Render as `DATABASE_URL`. The table is created automatically. Without it, cases are stored in SQLite and wiped on every redeploy (the dashboard shows a warning).
 
 Run the same image locally with `docker build -t nyaymitra . && docker run -p 10000:10000 --env-file .env nyaymitra`.
 
@@ -160,7 +162,7 @@ curl -F "text=I have not been paid for three months" -F "language=en" http://loc
 
 ## 🧪 Tests
 
-Gemini, Groq and the embeddings are mocked, so tests need no API keys or model downloads:
+Gemini, Groq and the embeddings are mocked, so tests need no API keys or model downloads (set `TEST_DATABASE_URL` to also run the Postgres tests; CI does):
 
 ```bash
 cd backend

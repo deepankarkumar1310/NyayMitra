@@ -213,6 +213,12 @@ export default function Admin() {
     <div className="page admin">
       <AdminHeader onRefresh={load} />
       {error && <p className="error">{error}</p>}
+      {stats?.storage === "sqlite" && (
+        <p className="warn storage-warn">
+          Cases are saved in SQLite on the server's own disk. On free hosting (e.g. Render) they are deleted on every
+          restart or redeploy. Set <code>DATABASE_URL</code> to a Postgres database (e.g. free Neon) to keep them.
+        </p>
+      )}
       {!stats ? (
         !error && <p className="muted">Loading…</p>
       ) : (

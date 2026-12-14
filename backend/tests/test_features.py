@@ -1,5 +1,11 @@
 """Tests for multilingual support, admin dashboard API, DB migration and eval metrics."""
 
+import os
+
+# Never let tests touch a real database configured in .env.
+os.environ["DATABASE_URL"] = ""
+
+
 import json
 import sqlite3
 import tempfile
@@ -126,6 +132,9 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/admin/cases/{case_id}").status_code, 200)
         self.assertEqual(self.client.delete(f"/api/admin/cases/{case_id}").status_code, 404)
 
+    def test_stats_report_sqlite_storage(self):
+        self.assertEqual(self.client.get("/api/admin/stats").json()["storage"], "sqlite")
+
     def test_meta_lists_languages(self):
         codes = [l["code"] for l in self.client.get("/api/meta").json()["languages"]]
         self.assertEqual(set(codes), set(config.LANGUAGES))
@@ -155,3 +164,58 @@ class MigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TEST_PG = os.environ.get("TEST_DATABASE_URL", "")
+
+
+@unittest.skipUnless(TEST_PG, "set TEST_DATABASE_URL to run the Postgres tests")
+class PostgresTests(unittest.TestCase):
+    """Same behaviour on Postgres (used in production so cases survive redeploys)."""
+
+    def setUp(self):
+        import psycopg
+
+        with psycopg.connect(TEST_PG, autocommit=True) as conn:
+            conn.execute("DROP TABLE IF EXISTS cases")
+        patch.object(config, "DATABASE_URL", TEST_PG).start()
+        patch("app.main.retrieve", return_value=[]).start()
+        patch("app.main.generate_guidance", return_value=ANSWER).start()
+        patch.object(main, "LOCAL_HOSTS", {"testclient"}).start()
+        self.client = TestClient(main.app)
+        self.client.__enter__()
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        patch.stopall()
+
+    def test_cases_roundtrip_and_privacy(self):
+        me = {"X-Client-Id": "pg-browser-1234567890"}
+        case_id = self.client.post("/api/ask", data={"text": "हाथ में चोट", "language": "hi"}, headers=me).json()["id"]
+        self.client.post("/api/ask", data={"text": "other", "language": "ta"}, headers={"X-Client-Id": "someone-else-12345678"})
+        mine = self.client.get("/api/cases", headers=me).json()
+        self.assertEqual([c["id"] for c in mine], [case_id])
+        self.assertEqual(self.client.get(f"/api/cases/{case_id}", headers=me).json()["question"], "हाथ में चोट")
+        stats = self.client.get("/api/admin/stats").json()
+        self.assertEqual(stats["total_cases"], 2)
+        self.assertEqual(stats["per_day"][-1]["count"], 2)
+        self.assertEqual(stats["by_urgency"], [{"key": "critical", "count": 2}])
+        self.assertEqual(self.client.delete(f"/api/admin/cases/{case_id}").status_code, 200)
+        self.assertEqual(self.client.get("/api/cases", headers=me).json(), [])
+
+    def test_old_postgres_table_is_migrated(self):
+        import psycopg
+
+        with psycopg.connect(TEST_PG, autocommit=True) as conn:
+            conn.execute("DROP TABLE IF EXISTS cases")
+            conn.execute(
+                "CREATE TABLE cases (id BIGSERIAL PRIMARY KEY, created_at TEXT NOT NULL, language TEXT NOT NULL, "
+                "question TEXT NOT NULL, file_name TEXT, answer_json TEXT NOT NULL)"
+            )
+            conn.execute(
+                "INSERT INTO cases (created_at, language, question, answer_json) VALUES (%s, %s, %s, %s)",
+                ("2026-11-01T10:00:00+00:00", "hi", "q", json.dumps(ANSWER)),
+            )
+        db.init_db()
+        self.assertEqual(db.list_cases()[0]["crisis_type"], "injury")
+        db.init_db()  # running again is harmless

@@ -5,6 +5,12 @@ or model downloads:
     python -m unittest discover -s tests -v
 """
 
+import os
+
+# Never let tests touch a real database configured in .env.
+os.environ["DATABASE_URL"] = ""
+
+
 import hashlib
 import io
 import json

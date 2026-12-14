@@ -192,7 +192,8 @@ def case_detail(case_id: int, owner: str | None = Depends(client_id)) -> dict:
 
 @app.get("/api/admin/stats", dependencies=[Depends(require_admin)])
 def admin_stats(days: int = 14) -> dict:
-    return db.stats(max(1, min(days, 90)))
+    # "sqlite" means cases live on the server's own disk, which free hosts wipe on redeploy.
+    return {**db.stats(max(1, min(days, 90))), "storage": "postgres" if db.using_postgres() else "sqlite"}
 
 
 @app.get("/api/admin/cases", dependencies=[Depends(require_admin)])
