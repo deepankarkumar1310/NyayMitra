@@ -2,6 +2,9 @@
 
 **Voice-first Generative AI assistant that helps migrant and informal workers understand, verify and act on their labour rights - in six Indian languages.**
 
+**🔗 Try it live: [nyaymitra-cox5.onrender.com](https://nyaymitra-cox5.onrender.com/)**  
+<sub>Free server: if nobody has used it for 15 minutes, the first load takes about a minute while it wakes up.</sub>
+
 Migrant workers often can't make sense of contracts, wage slips or official notices because of language barriers and legal jargon, which leaves them open to exploitation. NyayMitra lets a worker **speak** their problem or **show a document**, and replies with short, step-by-step guidance grounded only in verified government sources.
 
 ![NyayMitra answering a Hindi question about unpaid wages, with read-aloud and WhatsApp share buttons](docs/screenshot.png)
