@@ -4,8 +4,8 @@
 
 Migrant workers often can't make sense of contracts, wage slips or official notices because of language barriers and legal jargon, which leaves them open to exploitation. NyayMitra lets a worker **speak** their problem or **show a document**, and replies with short, step-by-step guidance grounded only in verified government sources.
 
-![NyayMitra UI](docs/screenshot.png)
-<sub>UI preview (sample response).</sub>
+![NyayMitra answering a Hindi question about unpaid wages, with read-aloud and WhatsApp share buttons](docs/screenshot.png)
+<sub>A Hindi question about unpaid wages: summary, urgency, steps, official sources, and read-aloud / WhatsApp buttons (sample response).</sub>
 
 ## ✨ What it does
 
@@ -16,6 +16,10 @@ Migrant workers often can't make sense of contracts, wage slips or official noti
 | **Connect** | Points the worker to the right channel: SAMADHAN, e-Shram (14434), SHe-Box, myScheme, NCS, emergency 112. |
 
 Other features: 🔊 **read answers aloud** (phone's own voice, all 6 languages), 📲 **share on WhatsApp**, 💰 **minimum wage checker** (central government rates by work type, skill and city), urgency rating, document red-flag checks, a 32-topic verified knowledge base (including Indian workers abroad), saved case history, an honest "not found" fallback instead of made-up answers, an **admin dashboard**, and a reproducible **evaluation suite**.
+
+<img src="docs/wage-check.png" alt="Minimum wage checker showing a ₹6,240 monthly shortfall" width="560">
+
+<sub>Minimum wage checker: ₹600 a day for unskilled construction work in a big city is ₹6,240 a month below the legal minimum.</sub>
 
 ### 🌐 Languages
 
@@ -227,20 +231,16 @@ Add the URL to `TRUSTED_SOURCES` in `backend/app/config.py`, and restart the bac
 - [ ] State-wise minimum wage lookup
 - [x] Admin dashboard
 - [x] Evaluation suite (retrieval, guidance, WER/CER)
-- [ ] Docker + cloud deployment
+- [x] Docker + cloud deployment (Render, optional Postgres on Neon)
 
 ## ⚠️ Disclaimer
 
 NyayMitra is an academic project and **not legal advice**. Laws and schemes change; always confirm on official government portals or with the Labour Department.
 
-## 👥 Team
+## 👤 Author
 
-Course project for **21CSE306P - Applied Generative AI** (B.Tech, 5th Sem, 2026-27), School of Computing.
-
-- Deepankar Kumar
-- M D Faizan Hasan
-- Devanshu Kumar
-- Mukti Shree Jain
+Designed and built by **Deepankar Kumar** ([@deepankarkumar1310](https://github.com/deepankarkumar1310)) as a
+course project for **21CSE306P - Applied Generative AI** (B.Tech, 5th Sem, 2026-27), School of Computing.
 
 Faculty in-charge: Dr. Vaishnavi Moorthy & Dr. R. Swathy, Department of Networking and Communications.
 
