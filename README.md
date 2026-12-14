@@ -36,6 +36,8 @@ Open **http://localhost:5173/#/admin** (or the "Dashboard" link at the bottom of
 
 **Privacy:** each browser keeps a random id in `localStorage` and sends it as `X-Client-Id`; the "Previous cases" list only shows that browser's own questions. Only the admin dashboard sees all cases.
 
+**Fair use:** each visitor (by IP) can ask 6 questions a minute and 60 a day, and send 10 voice clips a minute, so one person or script can't use up the free API quota. Change these with `ASK_PER_MINUTE`, `ASK_PER_DAY`, `TRANSCRIBE_PER_MINUTE` and `TRANSCRIBE_PER_DAY` (0 turns a limit off).
+
 ![Admin dashboard](docs/dashboard.png)
 <sub>Dashboard with sample data.</sub>
 

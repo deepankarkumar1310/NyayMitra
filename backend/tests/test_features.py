@@ -4,6 +4,9 @@ import os
 
 # Never let tests touch a real database configured in .env.
 os.environ["DATABASE_URL"] = ""
+# Rate limits off for the general tests; RateLimitTests switch them on.
+for _name in ("ASK_PER_MINUTE", "ASK_PER_DAY", "TRANSCRIBE_PER_MINUTE", "TRANSCRIBE_PER_DAY"):
+    os.environ[_name] = "0"
 
 
 import json
@@ -219,3 +222,79 @@ class PostgresTests(unittest.TestCase):
         db.init_db()
         self.assertEqual(db.list_cases()[0]["crisis_type"], "injury")
         db.init_db()  # running again is harmless
+
+
+class RateLimitTests(unittest.TestCase):
+    def setUp(self):
+        from app import ratelimit
+
+        self.ratelimit = ratelimit
+        self.now = [1000.0]
+        self.limiter = ratelimit.RateLimiter(3, 5, clock=lambda: self.now[0])
+
+    def test_minute_limit_then_window_resets(self):
+        for _ in range(3):
+            self.assertIsNone(self.limiter.check("1.1.1.1"))
+        wait = self.limiter.check("1.1.1.1")
+        self.assertIsNotNone(wait)
+        self.assertLessEqual(wait, 61)
+        self.assertIsNone(self.limiter.check("2.2.2.2"))  # other visitors unaffected
+        self.now[0] += 61
+        self.assertIsNone(self.limiter.check("1.1.1.1"))
+
+    def test_daily_cap(self):
+        for _ in range(5):
+            self.assertIsNone(self.limiter.check("ip"))
+            self.now[0] += 61
+        wait = self.limiter.check("ip")
+        self.assertGreater(wait, 60 * 60)
+        self.now[0] += 24 * 3600
+        self.assertIsNone(self.limiter.check("ip"))
+
+    def test_zero_disables(self):
+        off = self.ratelimit.RateLimiter(0, 0)
+        for _ in range(50):
+            self.assertIsNone(off.check("ip"))
+
+    def test_idle_visitors_are_forgotten(self):
+        self.limiter.check("old")
+        self.now[0] += 24 * 3600 + 120
+        self.limiter.check("new")
+        self.assertNotIn("old", self.limiter._hits)
+
+    def _request(self, headers, host="10.0.0.1"):
+        from starlette.requests import Request
+
+        raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+        return Request({"type": "http", "headers": raw, "client": (host, 1234)})
+
+    def test_client_ip_sources(self):
+        ip = self.ratelimit.client_ip
+        self.assertEqual(ip(self._request({})), "10.0.0.1")
+        # A spoofed first entry is ignored; the proxy-added last entry counts.
+        self.assertEqual(ip(self._request({"X-Forwarded-For": "6.6.6.6, 203.0.113.9"})), "203.0.113.9")
+        self.assertEqual(
+            ip(self._request({"CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "1.2.3.4"})), "198.51.100.7"
+        )
+        with patch.object(self.ratelimit.config, "TRUST_PROXY_HEADERS", False):
+            self.assertEqual(ip(self._request({"X-Forwarded-For": "6.6.6.6"})), "10.0.0.1")
+
+    def test_ask_returns_429_with_retry_after(self):
+        from fastapi.testclient import TestClient
+
+        from app import main
+
+        with patch.object(self.ratelimit, "ask_limiter", self.ratelimit.RateLimiter(1, 10)), \
+                patch.object(main, "generate_guidance", side_effect=AssertionError("not reached")):
+            client = TestClient(main.app)
+            first = client.post("/api/ask", data={"text": "", "language": "en"},
+                                headers={"X-Forwarded-For": "203.0.113.5"})
+            self.assertNotEqual(first.status_code, 429)
+            second = client.post("/api/ask", data={"text": "", "language": "en"},
+                                 headers={"X-Forwarded-For": "203.0.113.5"})
+            self.assertEqual(second.status_code, 429)
+            self.assertEqual(second.json()["detail"], "rateLimited")
+            self.assertTrue(second.headers["Retry-After"].isdigit())
+            other = client.post("/api/ask", data={"text": "", "language": "en"},
+                                headers={"X-Forwarded-For": "203.0.113.6"})
+            self.assertNotEqual(other.status_code, 429)

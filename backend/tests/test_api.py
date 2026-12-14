@@ -9,6 +9,9 @@ import os
 
 # Never let tests touch a real database configured in .env.
 os.environ["DATABASE_URL"] = ""
+# Rate limits off for the general tests; RateLimitTests switch them on.
+for _name in ("ASK_PER_MINUTE", "ASK_PER_DAY", "TRANSCRIBE_PER_MINUTE", "TRANSCRIBE_PER_DAY"):
+    os.environ[_name] = "0"
 
 
 import hashlib

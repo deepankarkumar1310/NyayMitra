@@ -23,6 +23,7 @@ from . import config, db
 from .documents import DocumentError, load_document
 from .llm import GuidanceError, generate_guidance
 from .rag import retrieve
+from .ratelimit import limit_ask, limit_transcribe
 from .stt import TranscriptionError, transcribe_audio
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -103,7 +104,7 @@ def meta() -> dict:
     }
 
 
-@app.post("/api/transcribe")
+@app.post("/api/transcribe", dependencies=[Depends(limit_transcribe)])
 async def transcribe(audio: UploadFile = File(...), language: str = Form("hi")) -> dict:
     content_type = (audio.content_type or "").split(";")[0].lower()
     if content_type and content_type not in config.AUDIO_TYPES:
@@ -118,7 +119,7 @@ async def transcribe(audio: UploadFile = File(...), language: str = Form("hi")) 
     return {"text": text}
 
 
-@app.post("/api/ask")
+@app.post("/api/ask", dependencies=[Depends(limit_ask)])
 async def ask(
     text: str = Form(""),
     language: str = Form("hi"),

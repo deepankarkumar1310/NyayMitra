@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { AREAS, SKILLS, WORK_TYPES, comparePay, hasSkillGrades, rupees } from "./minWages.js";
+import { AREAS, SKILLS, WAGES_VALID, WORK_TYPES, comparePay, hasSkillGrades, rupees } from "./minWages.js";
+
+// Local date as YYYY-MM-DD, compared as text with the end of the rates' validity.
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 /** 💰 Compare your pay with the central government minimum wage. */
 export default function WageCheck({ t, onAsk }) {
@@ -116,6 +122,7 @@ export default function WageCheck({ t, onAsk }) {
           )}
         </div>
       )}
+      {today() > WAGES_VALID.to && <p className="small warn">{t.wageOutdated}</p>}
       <p className="muted small">{t.wageNote}</p>
     </form>
   );

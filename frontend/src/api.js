@@ -37,6 +37,7 @@ async function request(path, options = {}) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 413) throw new Error("tooLarge");
+    if (res.status === 429) throw new Error("rateLimited");
     const detail = typeof body.detail === "string" ? body.detail : `HTTP ${res.status}`;
     throw new Error(detail);
   }

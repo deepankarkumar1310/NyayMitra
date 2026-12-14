@@ -120,6 +120,23 @@ HELPLINES = {
 # Optional: if set, /api/admin/* requires the header `X-Admin-Token: <value>`.
 ADMIN_TOKEN = _env("ADMIN_TOKEN")
 
+# Rate limits per visitor IP (0 turns a limit off). Keeps the free API quota
+# from being used up by one person or a script.
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+ASK_PER_MINUTE = _int_env("ASK_PER_MINUTE", 6)
+ASK_PER_DAY = _int_env("ASK_PER_DAY", 60)
+TRANSCRIBE_PER_MINUTE = _int_env("TRANSCRIBE_PER_MINUTE", 10)
+TRANSCRIBE_PER_DAY = _int_env("TRANSCRIBE_PER_DAY", 150)
+# Read the visitor IP from proxy headers (right on Render; turn off if the app
+# is exposed directly to the internet with no proxy in front).
+TRUST_PROXY_HEADERS = _env("TRUST_PROXY_HEADERS", "1").lower() not in {"0", "false", "no"}
+
 CORS_ORIGINS = [
     o.strip()
     for o in _env("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
