@@ -1,8 +1,8 @@
 """Evaluate NyayMitra end to end and write a Markdown + JSON report.
 
-Run from the backend folder (after `python -m app.ingest`):
+Run from the backend folder:
 
-    python -m eval.run --retrieval-only      # no API keys needed
+    python -m eval.run --retrieval-only      # search only (GEMINI_API_KEY, or EMBED_BACKEND=minilm for no keys)
     python -m eval.run                       # + Gemini guidance (needs GEMINI_API_KEY)
     python -m eval.run --asr                 # + Whisper WER/CER (needs GROQ_API_KEY and eval/audio/manifest.json)
 
@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app import config
-from app.rag import parse_knowledge_file, retrieve
+from app.rag import embed_model_name, parse_knowledge_file, retrieve
 
 from .metrics import cer, hit_at_k, mean, percentile, reciprocal_rank, wer
 
@@ -171,7 +171,7 @@ def render_markdown(report: dict) -> str:
     if r:
         s = r["summary"]
         lines += [
-            "## Retrieval (MiniLM + ChromaDB)",
+            f"## Retrieval ({embed_model_name()})",
             "",
             "| Metric | Value |", "|---|---|",
             f"| Test questions | {s['cases']} |",

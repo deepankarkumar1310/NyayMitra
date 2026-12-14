@@ -27,17 +27,21 @@ GEMINI_API_KEY = _env("GEMINI_API_KEY")
 # --- Models ---------------------------------------------------------------
 GEMINI_MODEL = _env("GEMINI_MODEL", "gemini-flash-latest")
 WHISPER_MODEL = _env("WHISPER_MODEL", "whisper-large-v3-turbo")
-EMBED_MODEL = _env(
-    "EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# Search embeddings: "gemini" (default, API, no model download) or "minilm" (local).
+EMBED_BACKEND = _env("EMBED_BACKEND", "gemini").lower()
+if EMBED_BACKEND not in {"gemini", "minilm"}:
+    EMBED_BACKEND = "gemini"
+GEMINI_EMBED_MODEL = _env("GEMINI_EMBED_MODEL", "gemini-embedding-001")
+GEMINI_EMBED_DIM = int(_env("GEMINI_EMBED_DIM", "768"))
+MINILM_MODEL = _env(
+    "MINILM_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 )
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 
 # --- Storage --------------------------------------------------------------
 DATA_DIR = Path(_env("NYAYMITRA_DATA_DIR") or BACKEND_DIR / "data")
 KNOWLEDGE_DIR = BACKEND_DIR / "knowledge"
-CHROMA_DIR = DATA_DIR / "chroma"
 DB_PATH = DATA_DIR / "cases.db"
-COLLECTION_NAME = "nyaymitra_knowledge"
 
 # Built React app (npm run build). Served by the API when present.
 FRONTEND_DIST = Path(_env("NYAYMITRA_FRONTEND_DIST") or PROJECT_DIR / "frontend" / "dist")
@@ -112,4 +116,3 @@ CORS_ORIGINS = [
 
 def ensure_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    CHROMA_DIR.mkdir(parents=True, exist_ok=True)

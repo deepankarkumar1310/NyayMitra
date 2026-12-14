@@ -1,11 +1,13 @@
 """API and pipeline tests.
 
-Gemini, Groq and ChromaDB are mocked, so these run offline without API keys
+Gemini, Groq and the embedding search are mocked, so these run offline without API keys
 or model downloads:
     python -m unittest discover -s tests -v
 """
 
+import hashlib
 import io
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,7 +16,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 
-from app import config, main
+from app import config, main, rag
 from app.llm import fallback_answer, parse_json, sanitize_answer
 from app.rag import chunk_text, parse_knowledge_file
 from app.stt import TranscriptionError
@@ -102,7 +104,6 @@ class ApiTests(unittest.TestCase):
         self.patches = [
             patch.object(config, "DB_PATH", Path(self.tmp.name) / "test.db"),
             patch.object(config, "DATA_DIR", Path(self.tmp.name)),
-            patch.object(config, "CHROMA_DIR", Path(self.tmp.name) / "chroma"),
             patch("app.main.retrieve", return_value=CHUNKS),
         ]
         for p in self.patches:
@@ -208,7 +209,6 @@ class PrivacyAndUploadTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         patch.object(config, "DB_PATH", Path(self.tmp.name) / "p.db").start()
         patch.object(config, "DATA_DIR", Path(self.tmp.name)).start()
-        patch.object(config, "CHROMA_DIR", Path(self.tmp.name) / "chroma").start()
         patch("app.main.retrieve", return_value=CHUNKS).start()
         patch("app.main.generate_guidance", return_value=GOOD_ANSWER).start()
         self.client = TestClient(main.app)
@@ -253,3 +253,81 @@ class PrivacyAndUploadTests(unittest.TestCase):
             self.assertEqual(r.status_code, 413)
             r = self.client.post("/api/transcribe", files={"audio": ("a.webm", b"0" * 2000, "audio/webm")})
             self.assertEqual(r.status_code, 413)
+
+
+def fake_embed(texts, is_query=False):
+    """Deterministic bag-of-words vectors, standing in for Gemini embeddings."""
+    vectors = []
+    for text in texts:
+        v = [0.0] * 64
+        for word in re.findall(r"\w+", text.lower()):
+            v[int(hashlib.md5(word.encode()).hexdigest(), 16) % 64] += 1.0
+        vectors.append(v)
+    return vectors
+
+
+class SearchIndexTests(unittest.TestCase):
+    """The JSON embedding index: built once, reused, rebuilt when knowledge changes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.kb = root / "knowledge"
+        self.kb.mkdir()
+        (self.kb / "wages.md").write_text(
+            "---\ntitle: Unpaid wages\nsource: SAMADHAN\nurl: https://samadhan.labour.gov.in/\n---\n"
+            "If your employer has not paid your salary wages, file a complaint on SAMADHAN.",
+            encoding="utf-8",
+        )
+        (self.kb / "injury.md").write_text(
+            "---\ntitle: Injury at work\nsource: ESIC\nurl: https://www.esic.gov.in/\n---\n"
+            "If you are hurt or injured at work, get treatment and claim compensation.",
+            encoding="utf-8",
+        )
+        patch.object(config, "KNOWLEDGE_DIR", self.kb).start()
+        patch.object(config, "DATA_DIR", root / "data").start()
+        patch.object(config, "EMBED_BACKEND", "gemini").start()
+        self.embed = patch("app.rag._embed_gemini", side_effect=fake_embed).start()
+        rag.reset_cache()
+
+    def tearDown(self):
+        patch.stopall()
+        rag.reset_cache()
+        self.tmp.cleanup()
+
+    def test_retrieves_most_similar_chunk(self):
+        top = rag.retrieve("my employer has not paid my salary", k=2)
+        self.assertEqual(top[0]["doc"], "wages")
+        self.assertEqual(top[0]["url"], "https://samadhan.labour.gov.in/")
+        self.assertGreater(top[0]["score"], top[1]["score"])
+        top = rag.retrieve("I was injured at work", k=1)
+        self.assertEqual(top[0]["doc"], "injury")
+
+    def test_index_is_saved_and_reused(self):
+        rag.retrieve("salary")
+        self.assertTrue((config.DATA_DIR / "index-gemini.json").exists())
+        rag.reset_cache()  # new process: loads from disk, embeds only the query
+        self.embed.reset_mock()
+        rag.retrieve("salary")
+        self.assertEqual(self.embed.call_count, 1)
+        self.assertEqual(len(self.embed.call_args.args[0]), 1)
+
+    def test_index_rebuilds_when_knowledge_changes(self):
+        rag.retrieve("salary")
+        (self.kb / "fraud.md").write_text("---\ntitle: Job fraud\n---\nFake job agents ask for money.")
+        rag.reset_cache()
+        self.assertEqual(rag.retrieve("fake job agent money", k=1)[0]["doc"], "fraud")
+
+    def test_missing_key_raises_embedding_error(self):
+        patch.stopall()
+        patch.object(config, "KNOWLEDGE_DIR", self.kb).start()
+        patch.object(config, "DATA_DIR", Path(self.tmp.name) / "data").start()
+        patch.object(config, "EMBED_BACKEND", "gemini").start()
+        patch.object(config, "GEMINI_API_KEY", "").start()
+        rag.reset_cache()
+        with self.assertRaises(rag.EmbeddingError):
+            rag.retrieve("salary")
+
+    def test_empty_query(self):
+        self.assertEqual(rag.retrieve("   "), [])
+        self.embed.assert_not_called()

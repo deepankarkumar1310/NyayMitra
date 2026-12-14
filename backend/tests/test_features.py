@@ -86,7 +86,6 @@ class AdminTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         patch.object(config, "DB_PATH", Path(self.tmp.name) / "t.db").start()
         patch.object(config, "DATA_DIR", Path(self.tmp.name)).start()
-        patch.object(config, "CHROMA_DIR", Path(self.tmp.name) / "chroma").start()
         patch("app.main.retrieve", return_value=[]).start()
         patch("app.main.generate_guidance", return_value=ANSWER).start()
         # Without ADMIN_TOKEN the admin API answers local requests only.

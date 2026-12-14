@@ -2,7 +2,7 @@
 
 Pipeline for /api/ask:
     text (typed or transcribed) + optional PDF/photo
-      -> retrieve top-5 trusted chunks (MiniLM + ChromaDB)
+      -> retrieve top-5 trusted chunks (Gemini embeddings, cosine search)
       -> one grounded Gemini call
       -> validate output (allow-listed links only)
       -> save case in SQLite

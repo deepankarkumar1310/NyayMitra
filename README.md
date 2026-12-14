@@ -28,7 +28,7 @@ Other features: urgency rating, document red-flag checks, a 30-topic verified kn
 | తెలుగు Telugu | ✅ | ✅ | ✅ |
 | मराठी Marathi | ✅ | ✅ | ✅ |
 
-The knowledge base is written in English; the multilingual MiniLM model retrieves it from questions in any of these languages, and Gemini answers in the user's language. UI translations live in `frontend/src/i18n.js` - corrections from native speakers are welcome.
+The knowledge base is written in English; multilingual Gemini embeddings retrieve it from questions in any of these languages, and Gemini answers in the user's language. UI translations live in `frontend/src/i18n.js` - corrections from native speakers are welcome.
 
 ### 📊 Admin dashboard
 
@@ -44,7 +44,7 @@ Open **http://localhost:5173/#/admin** (or the "Dashboard" link at the bottom of
 ```mermaid
 flowchart LR
     A[🎤 Voice / ✍️ Text<br/>📄 PDF / 📷 Photo] --> B[Groq Whisper<br/>speech → text]
-    B --> C[MiniLM embeddings<br/>+ ChromaDB<br/>top-5 trusted chunks]
+    B --> C[Gemini embeddings<br/>cosine search<br/>top-5 trusted chunks]
     A --> D
     C --> D[Gemini Flash<br/>one grounded prompt<br/>JSON output]
     D --> E[Validator<br/>allow-listed links only]
@@ -57,8 +57,8 @@ flowchart LR
 - **Frontend:** React 18 + Vite
 - **Backend:** Python, FastAPI
 - **Speech-to-text:** OpenAI Whisper (`whisper-large-v3-turbo`) via Groq API
-- **Embeddings:** `paraphrase-multilingual-MiniLM-L12-v2` (Sentence-Transformers)
-- **Vector DB:** ChromaDB
+- **Embeddings:** Gemini `gemini-embedding-001` (768-d, multilingual). Optional offline mode: `paraphrase-multilingual-MiniLM-L12-v2` with `EMBED_BACKEND=minilm`
+- **Vector search:** cosine similarity over a small JSON index (~40 chunks - a vector database would be overkill), built automatically and rebuilt when knowledge files change
 - **LLM:** Google Gemini Flash (multimodal - reads document photos directly)
 - **Storage:** SQLite
 
@@ -70,8 +70,8 @@ NyayMitra/
 │   ├── app/
 │   │   ├── main.py        # FastAPI routes + pipeline
 │   │   ├── stt.py         # Groq Whisper transcription
-│   │   ├── rag.py         # ChromaDB retrieval
-│   │   ├── ingest.py      # builds the vector index
+│   │   ├── rag.py         # embeddings + vector search
+│   │   ├── ingest.py      # (optional) builds the index ahead of time
 │   │   ├── llm.py         # Gemini call + output validation
 │   │   ├── prompts.py     # grounded prompt templates
 │   │   ├── documents.py   # PDF / image handling
@@ -106,7 +106,6 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m app.ingest               # builds the vector index (downloads MiniLM once)
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -120,20 +119,22 @@ npm run dev
 
 Open **http://localhost:5173**. The dev server proxies `/api` to the backend on port 8000.
 
+The search index is built from `backend/knowledge/` on the first question (one Gemini embedding call) and saved in `backend/data/`. To run the search on your own machine instead, `pip install -r requirements-local.txt` and set `EMBED_BACKEND=minilm` in `.env` (downloads ~500 MB once).
+
 > Microphone access needs `localhost` or HTTPS.
 
 ## ☁️ Deploy (one public link)
 
-The `Dockerfile` builds the React app and serves it from the FastAPI backend, so the whole app runs at one URL. The free tier of [Hugging Face Spaces](https://huggingface.co/spaces) fits it (the multilingual embedding model needs more memory than most free hosts give).
+The `Dockerfile` builds the React app and serves it from the FastAPI backend, so the whole app runs at one URL. The image is ~300 MB and uses ~60 MB of memory, so it fits the free plan on [Render](https://render.com).
 
-1. Create a new Space → **SDK: Docker** → Blank → public.
-2. Push this repository to the Space (it uses the `Dockerfile` and port 7860).
-3. In the Space **Settings → Variables and secrets**, add the secrets `GEMINI_API_KEY`, `GROQ_API_KEY` and `ADMIN_TOKEN`.
-4. Open `https://<user>-<space>.hf.space`. The dashboard is at `/#/admin` and asks for the `ADMIN_TOKEN`.
+1. Sign up at render.com with your GitHub account.
+2. **New → Blueprint**, pick this repository. Render reads `render.yaml`.
+3. Fill in `GEMINI_API_KEY`, `GROQ_API_KEY` and `ADMIN_TOKEN` (a password for `/#/admin`), then **Apply**.
+4. After the build (~5 min) the app is live at `https://nyaymitra-xxxx.onrender.com`. Every push to `main` redeploys it.
 
-Free Spaces sleep after 48 hours without visitors (the first visit then takes about a minute) and their disk is reset on restart, so saved case history is temporary.
+Free Render services sleep after 15 minutes without visitors (the next visit takes about a minute to wake up), and their disk is reset on every deploy or restart, so saved case history is temporary.
 
-Run the same image locally with `docker build -t nyaymitra . && docker run -p 7860:7860 --env-file .env nyaymitra`.
+Run the same image locally with `docker build -t nyaymitra . && docker run -p 10000:10000 --env-file .env nyaymitra`.
 
 ## 🔌 API
 
@@ -159,7 +160,7 @@ curl -F "text=I have not been paid for three months" -F "language=en" http://loc
 
 ## 🧪 Tests
 
-Gemini, Groq and ChromaDB are mocked, so tests need no API keys or model downloads:
+Gemini, Groq and the embeddings are mocked, so tests need no API keys or model downloads:
 
 ```bash
 cd backend
@@ -181,8 +182,7 @@ GitHub Actions runs the backend tests and the frontend build on every push.
 
 ```bash
 cd backend
-python -m app.ingest                     # once
-python -m eval.run --retrieval-only      # no API keys needed
+python -m eval.run --retrieval-only      # search only (needs GEMINI_API_KEY, or EMBED_BACKEND=minilm)
 python -m eval.run                       # + Gemini (needs GEMINI_API_KEY, ~3-4 min with rate-limit delay)
 ```
 
@@ -212,7 +212,7 @@ url: https://official-site.gov.in/
 Content...
 ```
 
-Add the URL to `TRUSTED_SOURCES` in `backend/app/config.py`, then re-run `python -m app.ingest`.
+Add the URL to `TRUSTED_SOURCES` in `backend/app/config.py`, and restart the backend - the index rebuilds itself when knowledge files change.
 
 ## 🗺️ Roadmap
 

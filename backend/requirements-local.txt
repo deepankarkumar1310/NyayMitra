@@ -1,0 +1,4 @@
+# Optional: run search fully on your machine with MiniLM (EMBED_BACKEND=minilm).
+# Downloads ~500 MB (PyTorch + model) the first time.
+-r requirements.txt
+sentence-transformers==3.3.1
