@@ -99,6 +99,9 @@ TRUSTED_SOURCES = {
     "National Food Security Portal": "https://nfsa.gov.in/",
     "NALSA (National Legal Services Authority)": "https://nalsa.gov.in/",
     "National Cyber Crime Reporting Portal": "https://cybercrime.gov.in/",
+    "MADAD (Ministry of External Affairs)": "https://www.madad.gov.in/",
+    "eMigrate (Ministry of External Affairs)": "https://emigrate.gov.in/",
+    "Ministry of External Affairs": "https://www.mea.gov.in/",
 }
 
 HELPLINES = {

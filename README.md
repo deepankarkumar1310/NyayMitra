@@ -15,7 +15,7 @@ Migrant workers often can't make sense of contracts, wage slips or official noti
 | **Verify** | Retrieval-Augmented Generation over a curated knowledge base. The model may only cite allow-listed official links; anything else is stripped. |
 | **Connect** | Points the worker to the right channel: SAMADHAN, e-Shram (14434), SHe-Box, myScheme, NCS, emergency 112. |
 
-Other features: urgency rating, document red-flag checks, a 30-topic verified knowledge base, saved case history, an honest "not found" fallback instead of made-up answers, an **admin dashboard**, and a reproducible **evaluation suite**.
+Other features: urgency rating, document red-flag checks, a 32-topic verified knowledge base (including Indian workers abroad), saved case history, an honest "not found" fallback instead of made-up answers, an **admin dashboard**, and a reproducible **evaluation suite**.
 
 ### 🌐 Languages
 
@@ -77,7 +77,7 @@ NyayMitra/
 │   │   ├── documents.py   # PDF / image handling
 │   │   ├── db.py          # SQLite case history
 │   │   └── config.py
-│   ├── knowledge/         # 30 verified knowledge files (Markdown)
+│   ├── knowledge/         # 32 verified knowledge files (Markdown)
 │   ├── eval/              # evaluation suite (dataset, metrics, runner)
 │   └── tests/
 ├── frontend/
@@ -172,7 +172,7 @@ GitHub Actions runs the backend tests and the frontend build on every push.
 
 ## 📏 Evaluation
 
-`backend/eval/` measures the metrics from the project proposal on a labelled set of **41 questions** (30 topics, 6 languages, plus an off-topic question that should return "not found"):
+`backend/eval/` measures the metrics from the project proposal on a labelled set of **46 questions** (32 topics, 6 languages, plus an off-topic question that should return "not found"):
 
 | Area | Metrics |
 |---|---|
