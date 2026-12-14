@@ -25,6 +25,7 @@ from .llm import GuidanceError, generate_guidance
 from .rag import retrieve
 from .stt import TranscriptionError, transcribe_audio
 
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("nyaymitra")
 
 
@@ -139,18 +140,28 @@ async def ask(
         raise HTTPException(400, "Please type or speak your problem, or attach a document.")
 
     query = " ".join(filter(None, [question, document.text[:1000] if document else ""]))
+    t_search = time.perf_counter()
     try:
         chunks = await run_in_threadpool(retrieve, query or "worker documents wages rights")
     except Exception:  # missing index / model download failure should not crash the API
         log.exception("Retrieval failed; continuing without sources")
         chunks = []
 
+    t_llm = time.perf_counter()
     try:
         answer = await run_in_threadpool(generate_guidance, question, language, chunks, document)
     except GuidanceError as exc:
         raise HTTPException(502, str(exc))
 
     latency_ms = round((time.perf_counter() - started) * 1000)
+    log.info(
+        "ask: total %d ms (search %d ms, gemini %d ms), lang=%s, doc=%s",
+        latency_ms,
+        (t_llm - t_search) * 1000,
+        (time.perf_counter() - t_llm) * 1000,
+        language,
+        bool(document),
+    )
     case_id = db.save_case(
         language, question, document.name if document else None, answer, latency_ms, client_id=owner
     )

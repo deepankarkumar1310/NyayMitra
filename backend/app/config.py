@@ -26,6 +26,9 @@ GEMINI_API_KEY = _env("GEMINI_API_KEY")
 
 # --- Models ---------------------------------------------------------------
 GEMINI_MODEL = _env("GEMINI_MODEL", "gemini-flash-latest")
+# Thinking tokens make answers slower (15-40 s). 0 = off; empty = model default.
+GEMINI_THINKING_BUDGET = _env("GEMINI_THINKING_BUDGET", "0")
+GEMINI_TIMEOUT_S = int(_env("GEMINI_TIMEOUT_S", "60"))
 WHISPER_MODEL = _env("WHISPER_MODEL", "whisper-large-v3-turbo")
 # Search embeddings: "gemini" (default, API, no model download) or "minilm" (local).
 EMBED_BACKEND = _env("EMBED_BACKEND", "gemini").lower()

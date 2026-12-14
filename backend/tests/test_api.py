@@ -7,6 +7,7 @@ or model downloads:
 
 import hashlib
 import io
+import json
 import re
 import tempfile
 import unittest
@@ -331,3 +332,44 @@ class SearchIndexTests(unittest.TestCase):
     def test_empty_query(self):
         self.assertEqual(rag.retrieve("   "), [])
         self.embed.assert_not_called()
+
+
+class GeminiCallTests(unittest.TestCase):
+    """Thinking is turned off for speed, and dropped if the model rejects it."""
+
+    def setUp(self):
+        from app import llm
+
+        self.llm = llm
+        patch.object(config, "GEMINI_API_KEY", "test-key").start()
+        patch.object(llm, "_thinking_supported", True).start()
+        self.calls = []
+
+    def tearDown(self):
+        patch.stopall()
+
+    def _fake_client(self, reject_thinking):
+        calls = self.calls
+
+        class Models:
+            def generate_content(self, model, contents, config):
+                calls.append(config.thinking_config)
+                if reject_thinking and config.thinking_config is not None:
+                    raise RuntimeError("400 INVALID_ARGUMENT: thinking_budget is not supported")
+                return type("R", (), {"text": json.dumps(GOOD_ANSWER)})()
+
+        return type("C", (), {"models": Models()})()
+
+    def test_sends_zero_thinking_budget(self):
+        with patch.object(self.llm, "_client", return_value=self._fake_client(False)):
+            out = self.llm.generate_guidance("no salary", "en", CHUNKS)
+        self.assertEqual(out["crisis_type"], "unpaid_wages")
+        self.assertEqual(self.calls[0].thinking_budget, 0)
+
+    def test_retries_without_thinking_when_rejected(self):
+        with patch.object(self.llm, "_client", return_value=self._fake_client(True)):
+            out = self.llm.generate_guidance("no salary", "en", CHUNKS)
+        self.assertEqual(out["crisis_type"], "unpaid_wages")
+        self.assertIsNotNone(self.calls[0])
+        self.assertIsNone(self.calls[1])
+        self.assertFalse(self.llm._thinking_supported)

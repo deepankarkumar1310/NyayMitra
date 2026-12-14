@@ -1,11 +1,17 @@
 """Grounded guidance generation with Google Gemini, plus output validation."""
 
 import json
+import logging
 import re
 
 from . import config
 from .documents import Document
 from .prompts import build_system_prompt, build_user_prompt
+
+log = logging.getLogger("nyaymitra.llm")
+
+# Set to False if the model rejects a thinking budget, so we stop sending it.
+_thinking_supported = True
 
 
 class GuidanceError(RuntimeError):
@@ -138,7 +144,21 @@ def _client():
         )
     from google import genai
 
-    return genai.Client(api_key=config.GEMINI_API_KEY)
+    from google.genai import types
+
+    return genai.Client(
+        api_key=config.GEMINI_API_KEY,
+        http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000),
+    )
+
+
+def _thinking_config(types):
+    if not _thinking_supported or config.GEMINI_THINKING_BUDGET == "":
+        return None
+    try:
+        return types.ThinkingConfig(thinking_budget=int(config.GEMINI_THINKING_BUDGET))
+    except ValueError:
+        return None
 
 
 def generate_guidance(
@@ -153,21 +173,33 @@ def generate_guidance(
         contents.append(types.Part.from_bytes(data=document.data, mime_type=document.mime_type))
     contents.append(build_user_prompt(question, document.text if document else "", chunks))
 
-    gen_config = types.GenerateContentConfig(
-        system_instruction=build_system_prompt(language),
-        response_mime_type="application/json",
-        temperature=0.2,
-    )
+    global _thinking_supported
+
+    def gen_config():
+        return types.GenerateContentConfig(
+            system_instruction=build_system_prompt(language),
+            response_mime_type="application/json",
+            temperature=0.2,
+            thinking_config=_thinking_config(types),
+        )
 
     last_error: Exception | None = None
-    for _ in range(2):  # one retry if the JSON is malformed
+    attempts = 0
+    while attempts < 2:  # one retry if the JSON is malformed
+        attempts += 1
         try:
             response = client.models.generate_content(
-                model=config.GEMINI_MODEL, contents=contents, config=gen_config
+                model=config.GEMINI_MODEL, contents=contents, config=gen_config()
             )
             return sanitize_answer(parse_json(response.text or ""), language, chunks)
         except (ValueError, json.JSONDecodeError) as exc:
             last_error = exc
         except Exception as exc:  # network / auth / quota errors from the SDK
+            if _thinking_supported and "thinking" in str(exc).lower():
+                # This model does not accept a thinking budget: drop it and retry.
+                log.warning("Model rejected thinking_config, retrying without it: %s", exc)
+                _thinking_supported = False
+                attempts -= 1
+                continue
             raise GuidanceError(f"Gemini request failed: {exc}") from exc
     raise GuidanceError(f"Gemini returned invalid JSON twice: {last_error}")
